@@ -8,7 +8,7 @@
 const axios    = require('axios');
 const FormData = require('form-data');
 
-const CF_BASE = `https://api.cloudflare.com/client/v4/accounts/${process.env.CF_ACCOUNT_ID}/stream`;
+const CF_BASE = () => `https://api.cloudflare.com/client/v4/accounts/${process.env.CF_ACCOUNT_ID}/stream`;
 
 /** @returns {{ Authorization: string }} */
 const cfHeaders = () => ({ Authorization: `Bearer ${process.env.CF_API_TOKEN}` });
@@ -24,7 +24,7 @@ const uploadToCloudflare = async (buffer, filename, mimetype) => {
   const form = new FormData();
   form.append('file', buffer, { filename, contentType: mimetype });
 
-  const { data } = await axios.post(CF_BASE, form, {
+  const { data } = await axios.post(CF_BASE(), form, {
     headers: { ...cfHeaders(), ...form.getHeaders() },
     maxBodyLength:   Infinity,
     maxContentLength: Infinity,
@@ -49,7 +49,7 @@ const uploadToCloudflare = async (buffer, filename, mimetype) => {
  * @param {string} uid
  */
 const deleteFromCloudflare = async (uid) => {
-  await axios.delete(`${CF_BASE}/${uid}`, { headers: cfHeaders() });
+  await axios.delete(`${CF_BASE()}/${uid}`, { headers: cfHeaders() });
 };
 
 module.exports = { uploadToCloudflare, deleteFromCloudflare };

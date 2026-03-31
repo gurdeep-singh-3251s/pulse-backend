@@ -168,34 +168,39 @@ const uploadVideo = async (req, res, next) => {
     if (!req.file) return res.status(400).json({ message: 'No video file provided' });
 
     const { buffer, originalname, mimetype, size } = req.file;
-    const title       = req.body.title?.trim() || originalname;
+    const title       = req.body.title?.trim() || originalname.replace(/\.[^.]+$/, '').trim();
     const description = req.body.description?.trim() || '';
     const visibility  = req.body.visibility === 'private' ? 'private' : 'public';
+    const quality     = ['4k','1080p','720p','480p','360p'].includes(req.body.quality) ? req.body.quality : 'original';
     const tags        = req.body.tags
       ? req.body.tags.split(',').map((t) => t.trim()).filter(Boolean)
       : [];
 
-    const useCF = !!(
-      process.env.CF_ACCOUNT_ID &&
-      process.env.CF_API_TOKEN  &&
-      process.env.CF_ACCOUNT_ID !== 'your_cloudflare_account_id'
-    );
+    // Disable CF Stream until token is confirmed working — use local storage
+    const useCF = false;
 
     const videoData = {
-      title, description, visibility,
+      title, description, visibility, quality,
       originalName: originalname, mimetype, size,
       owner: req.user._id, organisation: req.user.organisation,
       tags, status: 'processing', processingProgress: 0,
     };
 
     if (useCF) {
-      const cf = await uploadToCloudflare(buffer, originalname, mimetype);
-      Object.assign(videoData, {
-        storageType:   'cloudflare',
-        cfStreamId:    cf.uid,
-        cfPlaybackUrl: cf.playbackUrl,
-        cfThumbnailUrl: cf.thumbnailUrl,
-      });
+      try {
+        const cf = await uploadToCloudflare(buffer, originalname, mimetype);
+        Object.assign(videoData, {
+          storageType:    'cloudflare',
+          cfStreamId:     cf.uid,
+          cfPlaybackUrl:  cf.playbackUrl,
+          cfThumbnailUrl: cf.thumbnailUrl,
+        });
+      } catch (cfErr) {
+        console.error('[upload] Cloudflare Stream failed, falling back to local:', cfErr.message);
+        const filename = `${uuidv4()}${path.extname(originalname)}`;
+        fs.writeFileSync(path.join(UPLOADS_DIR, filename), buffer);
+        Object.assign(videoData, { storageType: 'local', filename });
+      }
     } else {
       const filename = `${uuidv4()}${path.extname(originalname)}`;
       fs.writeFileSync(path.join(UPLOADS_DIR, filename), buffer);
@@ -207,7 +212,7 @@ const uploadVideo = async (req, res, next) => {
     res.status(201).json(video);
 
     const io = req.app.get('io');
-    processVideo(video._id, req.user._id, buffer, io)
+    processVideo(video._id, req.user._id, buffer, io, quality)
       .then((result) => Video.findByIdAndUpdate(video._id, result))
       .catch((err) => {
         console.error('[upload] processing failed:', err.message);
